@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { EqualityQueryJson, ParentQueryJson, QueryJson } from '../protocol/types';
 import { isNumeric, type Instrument } from '../model/schema';
 import type { ColumnRef } from '../model/workspace';
+import { NumberInput } from '../app/NumberInput';
 import {
   LEFT_OPERATORS,
   RIGHT_OPERATORS,
@@ -215,23 +216,22 @@ function ConditionRow({
     () => RIGHT_OPERATORS.filter((o) => (numeric ? o.forNumbers : o.forStrings)),
     [numeric],
   );
-  const parse = (v: string) =>
-    numeric ? (v === '' || Number.isNaN(Number(v)) ? '' : Number(v)) : v;
   return (
     <div className="qrow qcondition">
       {numeric && (
         <>
-          <input
+          <NumberInput
             aria-label="left value"
             className="qvalue"
-            value={node.leftOperator ? String(node.leftValue ?? '') : ''}
+            value={node.leftOperator ? node.leftValue : ''}
             placeholder="min"
-            onChange={(e) =>
-              e.target.value === ''
+            onChange={(value, text) =>
+              text.trim() === ''
                 ? onChange({ leftOperator: undefined, leftValue: undefined })
                 : onChange({
                     leftOperator: node.leftOperator ?? 'lt',
-                    leftValue: parse(e.target.value),
+                    // '' while the text is not a number yet: the condition is incomplete.
+                    leftValue: value ?? '',
                   })
             }
           />
@@ -275,15 +275,24 @@ function ConditionRow({
           </option>
         ))}
       </select>
-      {node.rightOperator && (
-        <input
-          aria-label="right value"
-          className="qvalue"
-          value={String(node.rightValue ?? '')}
-          placeholder={numeric ? 'max' : 'text'}
-          onChange={(e) => onChange({ rightValue: parse(e.target.value) })}
-        />
-      )}
+      {node.rightOperator &&
+        (numeric ? (
+          <NumberInput
+            aria-label="right value"
+            className="qvalue"
+            value={node.rightValue}
+            placeholder="max"
+            onChange={(value) => onChange({ rightValue: value ?? '' })}
+          />
+        ) : (
+          <input
+            aria-label="right value"
+            className="qvalue"
+            value={String(node.rightValue ?? '')}
+            placeholder="text"
+            onChange={(e) => onChange({ rightValue: e.target.value })}
+          />
+        ))}
       <button className="danger" onClick={onRemove} title="Remove condition">
         ×
       </button>
