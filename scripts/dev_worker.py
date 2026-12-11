@@ -166,6 +166,37 @@ def populate_synthetic(
     connection.close()
 
 
+RECIPE_TABLE = "_ddv_dev_recipe"
+
+
+def stored_recipe(db_filename: str) -> str | None:
+    """The recipe a kept database was built from, or None if there is no usable database."""
+    import sqlite3
+
+    if not os.path.exists(db_filename) or os.path.getsize(db_filename) == 0:
+        return None
+    try:
+        connection = sqlite3.connect(db_filename)
+        try:
+            row = connection.execute(f"SELECT recipe FROM {RECIPE_TABLE}").fetchone()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return None
+    return row[0] if row else None
+
+
+def store_recipe(db_filename: str, recipe: str) -> None:
+    """Written last, so a build that was interrupted is not mistaken for a finished one."""
+    import sqlite3
+
+    connection = sqlite3.connect(db_filename)
+    with connection:
+        connection.execute(f"CREATE TABLE {RECIPE_TABLE} (recipe TEXT)")
+        connection.execute(f"INSERT INTO {RECIPE_TABLE} VALUES (?)", (recipe,))
+    connection.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-a", "--address", default="localhost", help="Mock broker address")
@@ -196,6 +227,13 @@ def main() -> None:
         type=int,
         default=600,
         help="How many of the synthetic exposures get one ccdexposure row per detector (focal plane data)",
+    )
+    parser.add_argument(
+        "--db",
+        default="",
+        help="Keep the sqlite database in this file and reuse it on the next start, instead of "
+        "building a temporary one each time. It is rebuilt when --rows, --seed, --ccd-exposures or "
+        "the detector geometry differ from what the file was made with; delete it to start afresh",
     )
     parser.add_argument("--log", default="INFO")
     args = parser.parse_args()
@@ -243,13 +281,36 @@ def main() -> None:
         )
         joins.append({"type": "inner", "matches": {"exposure": ["exposure_id"], "ccdexposure": ["exposure_id"]}})
 
-    db_file = tempfile.NamedTemporaryFile(prefix="ddv-testdb-", suffix=".sqlite", delete=False)
-    db_file.close()
-    if args.rows > 0:
-        populate_synthetic(schema, db_file.name, args.rows, args.seed, detectors, args.ccd_exposures)
+    # What the data is made from. A kept database is reused only while this matches.
+    recipe = json.dumps(
+        {
+            "rows": args.rows,
+            "seed": args.seed,
+            "ccd_exposures": args.ccd_exposures if detectors else 0,
+            "detectors": len(detectors),
+            "tables": [t["name"] for t in schema["tables"]],
+        },
+        sort_keys=True,
+    )
+    if args.db:
+        db_filename = str(pathlib.Path(args.db).expanduser().resolve())
+        os.makedirs(os.path.dirname(db_filename), exist_ok=True)
     else:
-        create_database(schema, db_file.name)
-    engine = sqlalchemy.create_engine("sqlite:///" + db_file.name)
+        db_file = tempfile.NamedTemporaryFile(prefix="ddv-testdb-", suffix=".sqlite", delete=False)
+        db_file.close()
+        db_filename = db_file.name
+    if args.db and stored_recipe(db_filename) == recipe:
+        logging.getLogger(__name__).info("Reusing the database in %s", db_filename)
+    else:
+        if args.db and os.path.exists(db_filename):
+            logging.getLogger(__name__).info("Rebuilding %s: it was made with different options", db_filename)
+            os.remove(db_filename)
+        if args.rows > 0:
+            populate_synthetic(schema, db_filename, args.rows, args.seed, detectors, args.ccd_exposures)
+        else:
+            create_database(schema, db_filename)
+        store_recipe(db_filename, recipe)
+    engine = sqlalchemy.create_engine("sqlite:///" + db_filename)
     database = ConsDbSchema(schema=schema, engine=engine, join_templates=joins)
 
     os.makedirs(args.user_path, exist_ok=True)
@@ -276,7 +337,7 @@ def main() -> None:
 
     schema.pop("_tests_dir", None)
     logging.getLogger(__name__).info(
-        "testdb ready at %s (%s rows); connecting to ws://%s:%s%s", db_file.name, args.rows or 10, args.address, args.port, args.path
+        "testdb ready at %s (%s rows); connecting to ws://%s:%s%s", db_filename, args.rows or 10, args.address, args.port, args.path
     )
     Worker(address=args.address, port=args.port, data_center=data_center, path=args.path).run()
 

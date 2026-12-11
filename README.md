@@ -42,6 +42,19 @@ npm run dev
 
 Open http://127.0.0.1:5173/rubintv/ddv/ and choose the `testdb` instrument.
 
+Or start all three with one command, on ports of their own (broker 9928, app 5175) so nothing else is disturbed:
+
+```
+npm run dev:local                          # with the service's conda environment active
+DDV_PYTHON=/path/to/env/bin/python npm run dev:local   # or naming its python
+```
+
+The dummy data (100,000 synthetic exposures, with focal-plane values for 600
+of them) is built once into `.dev-local/testdb.sqlite` and reused on later
+starts; saved workspaces go in `.dev-local/workspaces` and the broker and
+worker log to `.dev-local/backend.log`. Delete `.dev-local/` to start afresh.
+`scripts/dev-local.sh` lists the settings.
+
 ### End-to-end tests
 
 The Playwright suite in `e2e/` drives the real app against the synthetic
