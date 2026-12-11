@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { colorAt, stopsGradient, type ColorStop } from '../model/focalPlane';
+import { NumberInput } from '../app/NumberInput';
 
 interface Props {
   stops: readonly ColorStop[];
@@ -96,14 +97,11 @@ export function Colorbar({ stops, min, max, onChange }: Props) {
               </div>
               <div className="field">
                 <span>Value</span>
-                <input
-                  type="number"
+                <NumberInput
                   aria-label="stop value"
-                  step="any"
                   value={stops[editing].value}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v))
+                  onChange={(v) => {
+                    if (v !== undefined)
                       onChange(stops.map((s, i) => (i === editing ? { ...s, value: v } : s)));
                   }}
                 />

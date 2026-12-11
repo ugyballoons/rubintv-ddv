@@ -33,7 +33,12 @@ test('several series per chart with a per-series query, legend editing and delet
   await q.locator('select[aria-label=table]').selectOption('exposure');
   await q.locator('select[aria-label=column]').selectOption('dec');
   await q.getByRole('button', { name: '+ condition' }).click();
-  await q.locator('input[aria-label="right value"]').fill('-60');
+  // Typed key by key: the box must not rewrite "-" or "-60." on the way to the number.
+  const value = q.locator('input[aria-label="right value"]');
+  await value.fill('');
+  await value.pressSequentially('-60.5');
+  await expect(value).toHaveValue('-60.5');
+  await value.fill('-60');
   await q.getByRole('button', { name: 'Accept' }).click();
   await dlg.getByRole('button', { name: 'Accept' }).click();
   const status = await app.waitLoaded(win, 2);
