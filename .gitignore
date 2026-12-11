@@ -26,5 +26,7 @@ dist-ssr
 # local config
 .env
 .dev-user/
+.dev-local/
+__pycache__/
 test-results/
 playwright-report/
